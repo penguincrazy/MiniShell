@@ -16,11 +16,12 @@ void shellloop(){
 
         if (input.empty())
             continue;
-        if (input == "exit") {
-            cout << "Goodbye!\n";
+        
+        vector<string> tokens = parse(input);
+        if(tokens[0]=="exit"){
+            cout<<"goodbye!\n";
             break;
         }
-        vector<string> tokens = parse(input);
         if (tokens[0] == "cd"){
             if (tokens.size() == 1){
                 char* home = getenv("HOME");
