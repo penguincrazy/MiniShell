@@ -5,60 +5,64 @@
 #include <sys/wait.h> 
 #include <cstdlib>
 #include <fcntl.h>
+#include <array>
 
 using namespace std;
-void executePipe(vector<char*> leftargs,vector<char*> rightargs){
-    int fd[2];
-    if (pipe(fd) == -1){
-        perror("pipe");
-        return;
-    }
-
-    pid_t pid1 = fork();
-
-    if (pid1 == -1){
-        perror("fork");
-        return;
-    }
-    if(pid1==0){
-        if (dup2(fd[1], STDOUT_FILENO) == -1){
-                perror("dup2");
-                close(fd[0]);
-                close(fd[1]);
-                exit(1);
+void executePipe(const vector<vector<char*>> &commands){
+    vector<array<int, 2>> pipes;
+    for(int i=0;i<commands.size()-1;i++){
+        int fd[2];
+        if (pipe(fd) == -1){
+            perror("pipe");
+            return;
         }
-        close(fd[0]);
-        close(fd[1]);
-        execvp(leftargs[0],leftargs.data());
-        perror("execvp");
-        exit(1);
+        pipes.push_back({fd[0], fd[1]});
     }
-    pid_t pid2 = fork();
-
-    if (pid2 == -1){
-        perror("fork");
-        return;
-    }
-    if(pid2==0){
-        if (dup2(fd[0], STDIN_FILENO) == -1){
-                perror("dup2");
-                close(fd[0]);
-                close(fd[1]);
-                exit(1);
+    vector<pid_t> pids;
+    for(int i=0;i<commands.size();i++){
+        pid_t pid=fork();
+        if (pid == -1){
+            perror("fork");
+            return;
         }
-        close(fd[0]);
-        close(fd[1]);
-        execvp(rightargs[0],rightargs.data());
-        perror("execvp");
-        exit(1);
-    }
-    close(fd[0]);
-    close(fd[1]);
+        pids.push_back(pid);
+        if(pid==0){
+            if(i<commands.size()-1){
+                if(dup2(pipes[i][1], STDOUT_FILENO) == -1){
+                    perror("dup2");
+                    close(pipes[i][0]);
+                    close(pipes[i][1]);
+                    exit(1);
+                }
+            }
+            if(i>0){
+                if(dup2(pipes[i-1][0], STDIN_FILENO) == -1){
+                    perror("dup2");
+                    close(pipes[i-1][0]);
+                    close(pipes[i-1][1]);
+                    exit(1);
+                }  
+            }
+            for(auto &pipe : pipes){
+                close(pipe[0]);
+                close(pipe[1]);
+            }
+            execvp(commands[i][0],commands[i].data());
+            perror("execvp");
+            exit(1);
 
-    waitpid(pid1, nullptr, 0);
-    waitpid(pid2, nullptr, 0);
-    
+        }  
+    }
+    for(auto &pipe : pipes){
+        close(pipe[0]);
+        close(pipe[1]);
+    }
+
+    for(pid_t pid : pids){
+        waitpid(pid, nullptr, 0);
+    }
 }
+    
 void executeSimple(const vector<string> &tokens){
     if(tokens.empty()) return;
     vector<char*> args;
@@ -170,26 +174,32 @@ void executeSimple(const vector<string> &tokens){
 
 }
 void execute(const vector<string>& tokens){
-    vector<char*> leftArgs;
-    vector<char*> rightArgs;
-
-    bool hasPipe = false;
+    vector<char*> current;
+    vector<vector<char*>> commands;
 
     for (auto &token : tokens){
         if (token == "|"){
-            hasPipe = true;
+            if (current.empty()) {
+                cerr << "Syntax error: invalid use of '|'" << endl;
+                return;
+            }
+            current.push_back(nullptr);
+            commands.push_back(current);
+            current.clear();
             continue;
         }
-
-        if (!hasPipe) leftArgs.push_back(const_cast<char*>(token.c_str()));
-        else rightArgs.push_back(const_cast<char*>(token.c_str()));
+        current.push_back(const_cast<char*>(token.c_str()));
+    }
+    if (current.empty()) {
+        cerr << "Syntax error: invalid use of '|'" << endl;
+        return;
     }
 
-    leftArgs.push_back(nullptr);
-    rightArgs.push_back(nullptr);
-   
-    if (hasPipe){
-        executePipe(leftArgs,rightArgs);
+    current.push_back(nullptr);
+    commands.push_back(current);
+
+    if (commands.size()>1){
+        executePipe(commands);
     }
     else{
         executeSimple(tokens);
