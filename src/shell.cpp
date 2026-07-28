@@ -5,11 +5,17 @@
 #include <parser.h>
 #include <executor.h>
 #include <unistd.h>
+#include <sys/wait.h>
+
 using namespace std;
 void shellloop(){
      string input;
 
     while (true) {
+        int status;
+        while (waitpid(-1, &status, WNOHANG) > 0) {
+            cout << "[Background process finished]" << endl;
+        }
         cout << "myshell> ";
 
         getline(cin, input);

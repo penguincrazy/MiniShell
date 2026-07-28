@@ -8,7 +8,7 @@
 #include <array>
 
 using namespace std;
-void executePipe(const vector<vector<char*>> &commands){
+void executePipe(const vector<vector<char*>> &commands,bool bg){
     vector<array<int, 2>> pipes;
     for(int i=0;i<commands.size()-1;i++){
         int fd[2];
@@ -57,13 +57,16 @@ void executePipe(const vector<vector<char*>> &commands){
         close(pipe[0]);
         close(pipe[1]);
     }
-
-    for(pid_t pid : pids){
-        waitpid(pid, nullptr, 0);
+    if(!bg){
+        for(pid_t pid : pids){
+            waitpid(pid, nullptr, 0);
+        }
     }
+
+    
 }
     
-void executeSimple(const vector<string> &tokens){
+void executeSimple(const vector<string> &tokens,bool bg){
     if(tokens.empty()) return;
     vector<char*> args;
     string outputFile;
@@ -161,8 +164,10 @@ void executeSimple(const vector<string> &tokens){
     }
     else if (pid > 0)
     {
-        int status;
-        waitpid(pid, &status, 0);
+        if(!bg){
+            int status;
+            waitpid(pid, &status, 0);
+        }
         
     }
     else
@@ -174,10 +179,19 @@ void executeSimple(const vector<string> &tokens){
 
 }
 void execute(const vector<string>& tokens){
+    if(tokens.empty()) return;
     vector<char*> current;
     vector<vector<char*>> commands;
+    int n=tokens.size();
+    bool hasbg=false;
+    vector<string> args = tokens;
+    if(args[n-1]=="&"){
+        hasbg=true;
+        args.pop_back();
+    }
+    
 
-    for (auto &token : tokens){
+    for (auto &token : args){
         if (token == "|"){
             if (current.empty()) {
                 cerr << "Syntax error: invalid use of '|'" << endl;
@@ -199,9 +213,9 @@ void execute(const vector<string>& tokens){
     commands.push_back(current);
 
     if (commands.size()>1){
-        executePipe(commands);
+        executePipe(commands,hasbg);
     }
     else{
-        executeSimple(tokens);
+        executeSimple(args,hasbg);
     }
 }
